@@ -1,0 +1,88 @@
+{
+  "metric": "Windows Working Set (MiB)",
+  "distinct_db_mailboxes": 1000,
+  "steps": [
+    {
+      "target": 0,
+      "actual_ready": 0,
+      "imap_in_idle": 0,
+      "imap_active_sessions": 0,
+      "time_to_ready_sec": 0.0,
+      "connect_errors": 0,
+      "reconnects": 0,
+      "ws_max_mib": 10.38,
+      "ws_steady_mib": 10.38,
+      "private_steady_mib": 2.28,
+      "delta_ws_mib": 0.0,
+      "kib_per_mailbox": 0.0
+    },
+    {
+      "target": 100,
+      "actual_ready": 100,
+      "imap_in_idle": 100,
+      "imap_active_sessions": 100,
+      "time_to_ready_sec": 0.25,
+      "connect_errors": 0,
+      "reconnects": 0,
+      "ws_max_mib": 16.91,
+      "ws_steady_mib": 16.91,
+      "private_steady_mib": 9.04,
+      "delta_ws_mib": 6.53,
+      "kib_per_mailbox": 66.84
+    },
+    {
+      "target": 500,
+      "actual_ready": 500,
+      "imap_in_idle": 500,
+      "imap_active_sessions": 500,
+      "time_to_ready_sec": 0.66,
+      "connect_errors": 0,
+      "reconnects": 0,
+      "ws_max_mib": 28.27,
+      "ws_steady_mib": 28.27,
+      "private_steady_mib": 20.64,
+      "delta_ws_mib": 17.88,
+      "kib_per_mailbox": 36.62
+    },
+    {
+      "target": 1000,
+      "actual_ready": 1000,
+      "imap_in_idle": 1000,
+      "imap_active_sessions": 1000,
+      "time_to_ready_sec": 1.52,
+      "connect_errors": 0,
+      "reconnects": 0,
+      "ws_max_mib": 41.6,
+      "ws_steady_mib": 41.55,
+      "private_steady_mib": 34.04,
+      "delta_ws_mib": 31.17,
+      "kib_per_mailbox": 31.92
+    }
+  ],
+  "deliveries": [
+    {
+      "user": "bench-0001@postern.local",
+      "message_id": "cap-1796458682-start@postern.local",
+      "latency_ms": 828.0,
+      "db_count": 1,
+      "other_owners": 0
+    },
+    {
+      "user": "bench-0500@postern.local",
+      "message_id": "cap-1796458682-mid@postern.local",
+      "latency_ms": 860.0,
+      "db_count": 1,
+      "other_owners": 0
+    },
+    {
+      "user": "bench-1000@postern.local",
+      "message_id": "cap-1796458682-end@postern.local",
+      "latency_ms": 875.0,
+      "db_count": 1,
+      "other_owners": 0
+    }
+  ],
+  "post_delivery_ready": 1000,
+  "drop_reconnect_10_sec": 1.09,
+  "total_reconnects": 10
+}

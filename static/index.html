@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ferrum — W0 PoC</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 900px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      color: #1a1a1a;
+      background: #fafafa;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid #e0e0e0;
+    }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    #logout-btn {
+      font-size: 0.875rem;
+      padding: 0.25rem 0.75rem;
+      border: 1px solid #d0d0d0;
+      border-radius: 6px;
+      background: #fff;
+      color: #1a1a1a;
+      cursor: pointer;
+    }
+    #logout-btn:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    #sse-status {
+      font-size: 0.875rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      background: #eee;
+    }
+    #sse-status.connected { background: #d4edda; color: #155724; }
+    #sse-status.disconnected { background: #f8d7da; color: #721c24; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid #e0e0e0;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid #eee;
+      font-size: 0.925rem;
+    }
+    th { background: #f4f4f4; font-weight: 600; }
+    .empty { color: #666; text-align: center; padding: 1.5rem; }
+    .sessions-card {
+      margin-top: 1.5rem;
+      padding: 0.9rem 1rem;
+      background: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+    }
+    .sessions-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.65rem;
+    }
+    .sessions-header h2 {
+      font-size: 1rem;
+      margin: 0;
+    }
+    .sessions-card button {
+      font-size: 0.825rem;
+      padding: 0.25rem 0.6rem;
+      border: 1px solid #d0d0d0;
+      border-radius: 6px;
+      background: #fff;
+      cursor: pointer;
+    }
+    .sessions-card button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .badge-current {
+      display: inline-block;
+      margin-left: 0.4rem;
+      padding: 0.1rem 0.45rem;
+      font-size: 0.75rem;
+      border-radius: 999px;
+      background: #e6f4ea;
+      color: #137333;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Ferrum — INBOX (W0 PoC)</h1>
+    <div class="header-actions">
+      <span id="sse-status" class="disconnected">SSE: подключение…</span>
+      <button id="logout-btn" type="button">Выйти</button>
+    </div>
+  </header>
+
+  <table>
+    <thead>
+      <tr>
+        <th>UID</th>
+        <th>Отправитель</th>
+        <th>Тема</th>
+        <th>Дата</th>
+      </tr>
+    </thead>
+    <tbody id="messages-body">
+      <tr><td colspan="4" class="empty">Загрузка…</td></tr>
+    </tbody>
+  </table>
+
+  <section id="sessions-section" class="sessions-card">
+    <div class="sessions-header">
+      <h2>Активные сессии</h2>
+      <button id="refresh-sessions-btn" type="button">Обновить</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Сессия</th>
+          <th>Создана</th>
+          <th>Действует до</th>
+          <th>Действие</th>
+        </tr>
+      </thead>
+      <tbody id="sessions-body">
+        <tr><td colspan="4" class="empty">Загрузка…</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <script>
+    const messagesById = new Map();
+    const tbody = document.getElementById('messages-body');
+    const statusEl = document.getElementById('sse-status');
+    const logoutBtn = document.getElementById('logout-btn');
+    const sessionsBody = document.getElementById('sessions-body');
+    const refreshSessionsBtn = document.getElementById('refresh-sessions-btn');
+
+    let currentUidvalidity = null;
+    let latestSyncSeq = 0;
+    let appliedSyncSeq = 0;
+    let activeSyncController = null;
+    let latestSessionsSeq = 0;
+    let activeSessionsController = null;
+    let activeEventSource = null;
+    let mailboxDenied = false;
+    let sessionTerminated = false;
+    let sessionTerminalText = null;
+    let logoutInFlight = false;
+    let retryTimer = null;
+    let retryDelayMs = 500;
+    let sseRetryTimer = null;
+    let sseRetryDelayMs = 500;
+    const MAX_MESSAGES = 200;
+    const MAX_RETRY_DELAY_MS = 10000;
+    const inFlightSse = new Map();
+
+    function trimMapToLatest200(map) {
+      if (map.size <= MAX_MESSAGES) return;
+      const sorted = Array.from(map.values())
+        .sort((a, b) => b.id - a.id)
+        .slice(0, MAX_MESSAGES);
+      map.clear();
+      for (const m of sorted) {
+        map.set(m.id, m);
+      }
+    }
+
+    function clearRetryTimer() {
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    }
+
+    function clearSseRetryTimer() {
+      if (sseRetryTimer !== null) {
+        clearTimeout(sseRetryTimer);
+        sseRetryTimer = null;
+      }
+    }
+
+    function closeEventSource() {
+      if (activeEventSource !== null) {
+        activeEventSource.close();
+        activeEventSource = null;
+      }
+    }
+
+    function stopMailSyncAndClear() {
+      latestSyncSeq += 1;
+      clearRetryTimer();
+      clearSseRetryTimer();
+      if (activeSyncController) {
+        activeSyncController.abort();
+        activeSyncController = null;
+      }
+      closeEventSource();
+      messagesById.clear();
+      inFlightSse.clear();
+      currentUidvalidity = null;
+    }
+
+    function enterMailboxDeniedState() {
+      if (sessionTerminated) return;
+      mailboxDenied = true;
+      stopMailSyncAndClear();
+      statusEl.textContent = 'Доступ к ящику закрыт';
+      statusEl.className = 'disconnected';
+      render();
+    }
+
+    function enterSessionTerminalState(text) {
+      sessionTerminated = true;
+      sessionTerminalText = text;
+      mailboxDenied = true;
+      latestSessionsSeq += 1;
+      if (activeSessionsController) {
+        activeSessionsController.abort();
+        activeSessionsController = null;
+      }
+      stopMailSyncAndClear();
+      logoutBtn.disabled = true;
+      refreshSessionsBtn.disabled = true;
+      renderSessions([]);
+      statusEl.textContent = sessionTerminalText;
+      statusEl.className = 'disconnected';
+      render();
+    }
+
+    function scheduleSseReconnect() {
+      if (sessionTerminated || mailboxDenied || activeEventSource !== null || sseRetryTimer !== null) {
+        return;
+      }
+      const delay = sseRetryDelayMs;
+      sseRetryDelayMs = Math.min(sseRetryDelayMs * 2, MAX_RETRY_DELAY_MS);
+      sseRetryTimer = setTimeout(() => {
+        sseRetryTimer = null;
+        if (!sessionTerminated && !mailboxDenied && activeEventSource === null) {
+          connectSse();
+        }
+      }, delay);
+    }
+
+    function scheduleSyncRetry(failedSeq) {
+      if (sessionTerminated || mailboxDenied || failedSeq !== latestSyncSeq) return;
+      clearRetryTimer();
+      const delay = retryDelayMs;
+      retryDelayMs = Math.min(retryDelayMs * 2, MAX_RETRY_DELAY_MS);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (!sessionTerminated && !mailboxDenied && failedSeq === latestSyncSeq) {
+          syncMessages();
+        }
+      }, delay);
+    }
+
+    function render() {
+      const items = Array.from(messagesById.values()).sort((a, b) => b.id - a.id);
+      tbody.textContent = '';
+
+      if (items.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.className = 'empty';
+        if (sessionTerminalText !== null) {
+          td.textContent = sessionTerminalText;
+        } else if (mailboxDenied) {
+          td.textContent = 'Доступ к ящику закрыт';
+        } else {
+          td.textContent = 'Писем пока нет';
+        }
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      for (const msg of items) {
+        const tr = document.createElement('tr');
+        tr.dataset.messageId = String(msg.id);
+        tr.dataset.uid = String(msg.uid);
+
+        const tdUid = document.createElement('td');
+        tdUid.textContent = String(msg.uid);
+
+        const tdFrom = document.createElement('td');
+        tdFrom.textContent = msg.from_addr;
+
+        const tdSubject = document.createElement('td');
+        tdSubject.textContent = msg.subject;
+
+        const tdDate = document.createElement('td');
+        tdDate.textContent = msg.received_at;
+
+        tr.appendChild(tdUid);
+        tr.appendChild(tdFrom);
+        tr.appendChild(tdSubject);
+        tr.appendChild(tdDate);
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function syncMessages() {
+      if (sessionTerminated || mailboxDenied) return;
+      clearRetryTimer();
+      const seq = ++latestSyncSeq;
+      inFlightSse.clear();
+      if (activeSyncController) {
+        activeSyncController.abort();
+      }
+      const controller = new AbortController();
+      activeSyncController = controller;
+
+      try {
+        const res = await fetch('/api/v1/messages', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (sessionTerminated || mailboxDenied || seq !== latestSyncSeq) return;
+        if (res.status === 401) {
+          enterSessionTerminalState('Сессия завершена');
+          return;
+        }
+        if (res.status === 403) {
+          enterMailboxDeniedState();
+          return;
+        }
+        if (!res.ok) {
+          scheduleSyncRetry(seq);
+          return;
+        }
+        const list = await res.json();
+
+        if (sessionTerminated || mailboxDenied || seq !== latestSyncSeq) return;
+
+        messagesById.clear();
+        for (const msg of list) {
+          messagesById.set(msg.id, msg);
+        }
+
+        currentUidvalidity = list.length > 0 ? list[0].uidvalidity : null;
+
+        for (const msg of inFlightSse.values()) {
+          if (currentUidvalidity === null || msg.uidvalidity === currentUidvalidity) {
+            messagesById.set(msg.id, msg);
+            currentUidvalidity = msg.uidvalidity;
+          }
+        }
+
+        trimMapToLatest200(messagesById);
+        appliedSyncSeq = seq;
+        inFlightSse.clear();
+        retryDelayMs = 500;
+        render();
+        if (activeEventSource === null && sseRetryTimer === null && !sessionTerminated && !mailboxDenied) {
+          connectSse();
+        }
+      } catch (err) {
+        if (sessionTerminated || mailboxDenied || (err && err.name === 'AbortError')) return;
+        console.error('syncMessages failed:', err);
+        scheduleSyncRetry(seq);
+      }
+    }
+
+    function connectSse() {
+      if (sessionTerminated || mailboxDenied || activeEventSource !== null) return;
+      const es = new EventSource('/api/v1/events');
+      activeEventSource = es;
+
+      es.onopen = () => {
+        if (sessionTerminated || mailboxDenied || es !== activeEventSource) return;
+        sseRetryDelayMs = 500;
+        clearSseRetryTimer();
+        statusEl.textContent = 'SSE: подключено';
+        statusEl.className = 'connected';
+        const opens = Number(statusEl.dataset.sseOpenCount || '0') + 1;
+        statusEl.dataset.sseOpenCount = String(opens);
+        syncMessages();
+      };
+
+      es.onerror = () => {
+        if (sessionTerminated || mailboxDenied || es !== activeEventSource) return;
+        closeEventSource();
+        statusEl.textContent = 'SSE: переподключение…';
+        statusEl.className = 'disconnected';
+        scheduleSseReconnect();
+        syncMessages();
+      };
+
+      es.addEventListener('new_message', (ev) => {
+        if (sessionTerminated || mailboxDenied || es !== activeEventSource) return;
+        const msg = JSON.parse(ev.data);
+        if (currentUidvalidity !== null && msg.uidvalidity !== currentUidvalidity) {
+          messagesById.clear();
+          inFlightSse.clear();
+          currentUidvalidity = msg.uidvalidity;
+          messagesById.set(msg.id, msg);
+          if (latestSyncSeq > appliedSyncSeq) {
+            inFlightSse.set(msg.id, msg);
+            trimMapToLatest200(inFlightSse);
+          }
+          render();
+          syncMessages();
+          return;
+        }
+
+        currentUidvalidity = msg.uidvalidity;
+        if (latestSyncSeq > appliedSyncSeq) {
+          inFlightSse.set(msg.id, msg);
+          trimMapToLatest200(inFlightSse);
+        }
+
+        if (!messagesById.has(msg.id)) {
+          messagesById.set(msg.id, msg);
+          trimMapToLatest200(messagesById);
+          render();
+        }
+      });
+
+      es.addEventListener('resync', (ev) => {
+        if (sessionTerminated || mailboxDenied || es !== activeEventSource) return;
+        const info = JSON.parse(ev.data);
+        const count = Number(statusEl.dataset.resyncCount || '0') + 1;
+        statusEl.dataset.resyncCount = String(count);
+        statusEl.dataset.lastResyncReason = String(info.reason || '');
+        if (info.reason === 'uidvalidity_changed') {
+          currentUidvalidity = info.uidvalidity ?? null;
+          messagesById.clear();
+          inFlightSse.clear();
+          render();
+        }
+        syncMessages();
+      });
+    }
+
+    async function handleLogout() {
+      if (sessionTerminated || logoutInFlight) return;
+      logoutInFlight = true;
+      logoutBtn.disabled = true;
+      try {
+        const res = await fetch('/api/v1/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+        });
+        if (sessionTerminated) return;
+        if (!res.ok) {
+          logoutInFlight = false;
+          logoutBtn.disabled = false;
+          statusEl.textContent = 'Не удалось выйти, повторите';
+          statusEl.className = 'disconnected';
+          return;
+        }
+        enterSessionTerminalState('Вы вышли');
+      } catch (err) {
+        if (sessionTerminated) return;
+        console.error('logout failed:', err);
+        logoutInFlight = false;
+        logoutBtn.disabled = false;
+        statusEl.textContent = 'Ошибка сети при выходе, повторите';
+        statusEl.className = 'disconnected';
+      }
+    }
+
+    function renderSessions(list) {
+      sessionsBody.textContent = '';
+      if (!list || list.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.className = 'empty';
+        td.textContent = sessionTerminalText || 'Активных сессий нет';
+        tr.appendChild(td);
+        sessionsBody.appendChild(tr);
+        return;
+      }
+
+      for (const sess of list) {
+        const tr = document.createElement('tr');
+        tr.dataset.sessionId = String(sess.id);
+
+        const tdId = document.createElement('td');
+        tdId.textContent = `#${sess.id}`;
+        if (sess.is_current) {
+          const badge = document.createElement('span');
+          badge.className = 'badge-current';
+          badge.textContent = 'текущая';
+          tdId.appendChild(badge);
+        }
+
+        const tdCreated = document.createElement('td');
+        tdCreated.textContent = sess.created_at;
+
+        const tdExpires = document.createElement('td');
+        tdExpires.textContent = sess.expires_at;
+
+        const tdAction = document.createElement('td');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'revoke-session-btn';
+        btn.textContent = sess.is_current ? 'Выйти' : 'Отозвать';
+        btn.addEventListener('click', () => revokeSession(sess.id, sess.is_current, btn));
+        tdAction.appendChild(btn);
+
+        tr.appendChild(tdId);
+        tr.appendChild(tdCreated);
+        tr.appendChild(tdExpires);
+        tr.appendChild(tdAction);
+        sessionsBody.appendChild(tr);
+      }
+    }
+
+    async function loadSessions() {
+      if (sessionTerminated) return;
+      const sSeq = ++latestSessionsSeq;
+      if (activeSessionsController) {
+        activeSessionsController.abort();
+      }
+      const controller = new AbortController();
+      activeSessionsController = controller;
+      try {
+        const res = await fetch('/api/v1/sessions', {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+        if (sessionTerminated || sSeq !== latestSessionsSeq) return;
+        if (res.status === 401) {
+          enterSessionTerminalState('Сессия завершена');
+          return;
+        }
+        if (!res.ok) return;
+        const list = await res.json();
+        if (sessionTerminated || sSeq !== latestSessionsSeq) return;
+        renderSessions(list);
+      } catch (err) {
+        if (sessionTerminated || (err && err.name === 'AbortError')) return;
+        console.error('loadSessions failed:', err);
+      }
+    }
+
+    async function revokeSession(sessionId, isCurrent, btn) {
+      if (sessionTerminated) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/v1/sessions/${sessionId}/revoke`, {
+          method: 'POST',
+          credentials: 'same-origin',
+        });
+        if (sessionTerminated) return;
+        if (res.status === 401) {
+          enterSessionTerminalState('Сессия завершена');
+          return;
+        }
+        if (!res.ok) {
+          btn.disabled = false;
+          return;
+        }
+        if (isCurrent) {
+          enterSessionTerminalState('Вы вышли');
+          return;
+        }
+        await loadSessions();
+      } catch (err) {
+        console.error('revokeSession failed:', err);
+        if (!sessionTerminated) {
+          btn.disabled = false;
+        }
+      }
+    }
+
+    logoutBtn.addEventListener('click', handleLogout);
+    refreshSessionsBtn.addEventListener('click', loadSessions);
+
+    syncMessages();
+    loadSessions();
+  </script>
+</body>
+</html>

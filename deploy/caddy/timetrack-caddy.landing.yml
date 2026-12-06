@@ -1,0 +1,28 @@
+# Этап 1 — только лендинг Ferrum.
+#
+# Overlay к действующему /opt/timetrack/docker-compose.prod.yml. Добавляет
+# Caddy общую сеть ferrum_edge (в ней живёт ferrum-landing) и монтирует
+# фрагмент сайта. Ни FERRUM_BASIC_AUTH_HASH, ни Ferrum-панели/PostgreSQL здесь нет —
+# этап запускается и проверяется до почтовой панели.
+#
+# Применение:
+#     cd /opt/timetrack
+#     docker compose -p timetrack -f docker-compose.prod.yml \
+#         -f timetrack-caddy.landing.yml up -d --no-deps caddy
+#
+# На сервере файл лежит рядом с этим overlay:
+#     ferrum/ferrum-landing.caddy
+# В /opt/timetrack/Caddyfile должна быть строка:
+#     import /etc/caddy/ferrum/ferrum-landing.caddy
+
+services:
+  caddy:
+    networks:
+      - ferrum_edge
+    volumes:
+      - ./ferrum/ferrum-landing.caddy:/etc/caddy/ferrum/ferrum-landing.caddy:ro
+      - ./ferrum/ferrum-mail-closed.caddy:/etc/caddy/ferrum/ferrum-mail-closed.caddy:ro
+
+networks:
+  ferrum_edge:
+    external: true

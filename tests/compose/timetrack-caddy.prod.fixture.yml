@@ -1,0 +1,31 @@
+# Минимальная копия действующего сервиса timetrack-caddy (my-vps).
+# Нужна только для `docker compose config`: проверяем, что overlay-файлы
+# Ferrum добавляют свои ключи и не теряют сеть и тома Caddy.
+# Значения повторяют /opt/timetrack/docker-compose.prod.yml из отчёта.
+
+services:
+  caddy:
+    image: caddy:2.11.4-alpine
+    container_name: timetrack-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./dev-timetrack/public:/srv/dev-timetrack:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - timetrack
+
+volumes:
+  caddy_data:
+    name: timetrack_caddy_data
+  caddy_config:
+    name: timetrack_caddy_config
+
+networks:
+  timetrack:
+    name: timetrack_timetrack

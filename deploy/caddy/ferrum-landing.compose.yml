@@ -1,0 +1,26 @@
+# Самостоятельный Compose-файл только для публичного лендинга Ferrum.
+# Не требует .env.app, .env.postgres и почтовых секретов.
+# Порт наружу не публикуется: трафик приходит из сети ferrum_edge (Caddy).
+
+services:
+  ferrum-landing:
+    image: ${FERRUM_LANDING_IMAGE:-ferrum-landing:2026-12-06}
+    container_name: ferrum-landing
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      WAITLIST_DB_PATH: /data/waitlist.sqlite
+    expose:
+      - "3000"
+    volumes:
+      - landing_data:/data
+    networks:
+      - edge
+
+volumes:
+  landing_data:
+
+networks:
+  edge:
+    name: ferrum_edge
+    external: true

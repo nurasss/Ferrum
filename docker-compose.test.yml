@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postern
+      POSTGRES_PASSWORD: postern_dev_password
+      POSTGRES_DB: postern_w0
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - pg_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postern -d postern_w0"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
+
+  dovecot:
+    image: dovecot/dovecot:2.3-latest
+    ports:
+      - "127.0.0.1:11143:143"
+    volumes:
+      - ./docker/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ./docker/dovecot/users:/etc/dovecot/users:ro
+      - dovecot_test_mail:/srv/mail
+
+volumes:
+  pg_test_data:
+  dovecot_test_mail:

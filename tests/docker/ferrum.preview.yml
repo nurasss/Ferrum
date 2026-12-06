@@ -1,0 +1,23 @@
+# Локальный стенд для проверки deploy/caddy/ferrum.compose.yml.
+# Добавляет синтетический IMAP (Dovecot с TLS) и CA для проверки сертификата.
+# Абсолютные пути передаются через FERRUM_TEST_DIR, чтобы файл не зависел
+# от каталога запуска compose.
+
+services:
+  ferrum-app:
+    volumes:
+      - ${FERRUM_TEST_DIR:?FERRUM_TEST_DIR не задан}/certs/ca.crt:/certs/ca.crt:ro
+
+  dovecot:
+    image: dovecot/dovecot:2.3-latest
+    container_name: ferrum-dovecot-test
+    volumes:
+      - ${FERRUM_TEST_DIR:?FERRUM_TEST_DIR не задан}/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ${FERRUM_USERS_FILE:?FERRUM_USERS_FILE не задан}:/etc/dovecot/users:ro
+      - ${FERRUM_TEST_DIR:?FERRUM_TEST_DIR не задан}/certs:/certs:ro
+      - dovecot_mail:/srv/mail
+    networks:
+      - internal
+
+volumes:
+  dovecot_mail:

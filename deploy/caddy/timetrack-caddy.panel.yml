@@ -1,0 +1,35 @@
+# Этап 2 — почтовая панель Ferrum.
+#
+# Overlay применяется поверх действующего compose и этапа 1. Добавляет
+# Caddy общую сеть ferrum_edge (в ней живёт ferrum-app), монтирует фрагмент
+# панели и требует FERRUM_BASIC_AUTH_HASH. Основная сеть Caddy
+# (timetrack_timetrack) и тома /data, /config из базового файла сохраняются:
+# compose объединяет сети и монтирования по ключу.
+#
+# Применение:
+#     cd /opt/timetrack
+#     docker compose -p timetrack -f docker-compose.prod.yml \
+#         -f timetrack-caddy.landing.yml -f timetrack-caddy.panel.yml \
+#         up -d --no-deps caddy
+#
+# FERRUM_BASIC_AUTH_HASH читается из окружения compose (можно положить в
+# /opt/timetrack/.env, права 600). Без переменной конфиг не собирается.
+# Сеть создаётся заранее: docker network create ferrum_edge.
+#
+# В /opt/timetrack/Caddyfile должна быть строка:
+#     import /etc/caddy/ferrum/ferrum-mail.caddy
+
+services:
+  caddy:
+    networks:
+      - ferrum_edge
+    environment:
+      FERRUM_BASIC_AUTH_HASH: ${FERRUM_BASIC_AUTH_HASH:?FERRUM_BASIC_AUTH_HASH не задан}
+      # По умолчанию ferrum-app:3000; переменная нужна только стенду.
+      FERRUM_UPSTREAM: ${FERRUM_UPSTREAM:-ferrum-app:3000}
+    volumes:
+      - ./ferrum/ferrum-mail.caddy:/etc/caddy/ferrum/ferrum-mail.caddy:ro
+
+networks:
+  ferrum_edge:
+    external: true

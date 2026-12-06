@@ -1,0 +1,39 @@
+# Ferrum: закрытая почтовая панель (предпросмотр на одного пользователя).
+#
+# Весь хост закрыт Basic Auth — страница панели, /api/v1/messages и поток
+# /api/v1/events. Это мера прокси, а не вход в приложение: один общий пароль,
+# без сессий и выхода. Когда в Ferrum появится авторизация, блок basic_auth
+# удаляется.
+#
+# Хеш пароля берётся из окружения Caddy (в /opt/timetrack/Caddyfile хеша нет):
+#     docker compose ... exec caddy caddy hash-password --plaintext '<пароль>'
+#     # полученную строку положить в FERRUM_BASIC_AUTH_HASH (env контейнера caddy)
+# Пустая переменная означает пустой хеш — такой конфиг не пройдёт validate,
+# поэтому забыть её нельзя.
+#
+# Ferrum — контейнер ferrum-app в сети ferrum_edge (см. ferrum.compose.yml);
+# обращение идёт по имени сервиса, а не по loopback хоста. Порто задаётся
+# переменной только для локального стенда, по умолчанию ferrum-app:3000.
+#
+# Подключение: import /etc/caddy/ferrum/ferrum-mail.caddy
+
+mail.ferrum.nuras.space {
+	encode gzip zstd
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	basic_auth {
+		owner {$FERRUM_BASIC_AUTH_HASH}
+	}
+
+	reverse_proxy {$FERRUM_UPSTREAM:ferrum-app:3000} {
+		# SSE: отдавать события сразу, не накапливая поток в буфере.
+		# X-Forwarded-For/-Proto/-Host Caddy добавляет сам.
+		flush_interval -1
+	}
+}

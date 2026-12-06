@@ -1,0 +1,8 @@
+# Монтирует заранее подготовленный некорректный фрагмент, чтобы проверить
+# остановку на `caddy validate` без reload. Импортируется только в сценарии
+# ошибки; на остальные шаги не влияет.
+
+services:
+  caddy:
+    volumes:
+      - ./ferrum/ferrum-broken.caddy:/etc/caddy/ferrum/ferrum-broken.caddy:ro

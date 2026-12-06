@@ -1,0 +1,9 @@
+# Контекст сборки Ferrum: нужны только Cargo.*, src, migrations, static.
+target
+.git
+.gitignore
+tests/preview
+docs
+.github
+*.png
+*.jpg

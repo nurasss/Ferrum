@@ -1,0 +1,43 @@
+# Ferrum: публичный лендинг на существующем Caddy (timetrack-caddy, v2.11.4).
+#
+# Проксирует лендинг (SSR, ассеты и три собственных API-маршрута
+# /api/visit, /api/waitlist, /api/confirm) на Node.js-сервер лендинга.
+# Все остальные /api/* (включая /api/v1/messages и /api/v1/events)
+# по-прежнему отдают 404 и до почтового сервера не доходят.
+#
+# Подключение (в /opt/timetrack/Caddyfile, рядом с остальными сайтами):
+#     import /etc/caddy/ferrum/ferrum-landing.caddy
+
+ferrum.nuras.space {
+	encode gzip zstd
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		-Server
+	}
+
+	# Короткая ссылка «Войти». Формы входа пока нет — ведём на панель,
+	# где пароль спросит прокси (Basic Auth, см. ferrum-mail.caddy).
+	handle /login {
+		redir https://mail.ferrum.nuras.space/ 302
+	}
+
+	# Разрешаем только три собственных API-маршрута лендинга.
+	@landing_api path /api/visit /api/waitlist /api/confirm
+	handle @landing_api {
+		reverse_proxy {$FERRUM_LANDING_UPSTREAM:ferrum-landing:3000}
+	}
+
+	# Почтового API на хосте лендинга нет: ни список, ни поток событий,
+	# ни POST — всё остальное под /api отдаёт 404.
+	@api path /api /api/*
+	handle @api {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy {$FERRUM_LANDING_UPSTREAM:ferrum-landing:3000}
+	}
+}

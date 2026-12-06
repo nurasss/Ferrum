@@ -1,0 +1,90 @@
+# Ferrum на my-vps: приложение и PostgreSQL.
+#
+# Окружения разделены по контейнерам:
+#   .env.app      — только ferrum-app: DATABASE_URL, IMAP_*, HTTP_BIND;
+#   .env.postgres — только postgres:   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB.
+# Пути переопределяются FERRUM_APP_ENV_FILE / FERRUM_POSTGRES_ENV_FILE (стенд).
+#
+# Приложение входит в две сети: ferrum_internal (только Ferrum и PostgreSQL)
+# и ferrum_edge (общая с timetrack-caddy — по ней Caddy обращается к
+# ferrum-app:3000). PostgreSQL в ferrum_edge не входит и снаружи недоступен.
+# Порты наружу не публикуются: HTTP Ferrum виден только Caddy.
+#
+# Пути внутри файла считаются от него самого, поэтому на сервере файл
+# и секреты лежат рядом — /opt/ferrum/ferrum.compose.yml, .env.app, .env.postgres.
+# Образ собирается из корня репозитория (build.context: ../..), на сервере
+# достаточно готового ferrum-app:local — там запуск без --build.
+#
+# Подготовка (один раз):
+#     docker network create ferrum_edge
+#     cp app.env.example /opt/ferrum/.env.app
+#     cp postgres.env.example /opt/ferrum/.env.postgres
+#     chmod 600 /opt/ferrum/.env.app /opt/ferrum/.env.postgres
+#     docker compose -f /opt/ferrum/ferrum.compose.yml up -d --no-build
+#
+# Секреты в git не добавлять.
+
+services:
+  ferrum-landing:
+    build:
+      context: ../../landing
+      dockerfile: Dockerfile
+    image: ferrum-landing:local
+    container_name: ferrum-landing
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      WAITLIST_DB_PATH: /data/waitlist.sqlite
+    expose:
+      - "3000"
+    volumes:
+      - landing_data:/data
+    networks:
+      - edge
+
+  ferrum-app:
+    build:
+      context: ../..
+      dockerfile: deploy/caddy/Dockerfile
+    image: ferrum-app:local
+    container_name: ferrum-app
+    restart: unless-stopped
+    env_file:
+      - ${FERRUM_APP_ENV_FILE:-.env.app}
+    environment:
+      HTTP_BIND: 0.0.0.0:3000
+    expose:
+      - "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+      - edge
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: ferrum-postgres
+    restart: unless-stopped
+    env_file:
+      - ${FERRUM_POSTGRES_ENV_FILE:-.env.postgres}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - internal
+
+volumes:
+  pg_data:
+  landing_data:
+
+networks:
+  internal:
+    name: ferrum_internal
+  edge:
+    name: ferrum_edge
+    external: true

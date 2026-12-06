@@ -1,0 +1,30 @@
+# Локальная копия общего Caddy для проверки публикации/отката Ferrum.
+# Отличается от production-фикстуры только именами проекта, контейнера,
+# сети, томов и непривилегированными портами. Контрольный сайт обслуживает
+# тот же Caddy; его статика лежит в ./control-site (project-directory стенда).
+
+services:
+  caddy:
+    image: caddy:2.11.4-alpine
+    container_name: ferrum-publish-caddy
+    restart: "no"
+    ports:
+      - "127.0.0.1:18080:80"
+      - "127.0.0.1:18443:18443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./control-site:/srv/control-site:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - control
+
+volumes:
+  caddy_data:
+    name: ferrum_publish_caddy_data
+  caddy_config:
+    name: ferrum_publish_caddy_config
+
+networks:
+  control:
+    name: ferrum_publish_control

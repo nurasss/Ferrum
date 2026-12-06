@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postern
+      POSTGRES_PASSWORD: postern_dev_password
+      POSTGRES_DB: postern_adr_w3
+    ports:
+      - "127.0.0.1:18432:5432"
+    volumes:
+      - pg_adr_w3_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postern -d postern_adr_w3"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pg_adr_w3_data:

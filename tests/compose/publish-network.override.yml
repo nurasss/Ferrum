@@ -1,0 +1,7 @@
+# Стенд не должен касаться чужой/оставшейся сети ferrum_edge.
+# Переименовываем внешнюю сеть панели в собственную сеть тестового проекта;
+# external: true и остальные свойства приходят из timetrack-caddy.panel.yml.
+
+networks:
+  ferrum_edge:
+    name: ferrum_publish_edge

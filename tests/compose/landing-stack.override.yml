@@ -1,0 +1,33 @@
+# Тестовый стенд настоящего лендинга: ferrum-landing + Caddy в отдельном
+# проекте ferrum_landing_accept. Накладывается на deploy/caddy/ferrum.compose.yml
+# (запускаются только сервисы ferrum-landing и caddy; ferrum-app и postgres нет).
+# Сеть edge создаётся самим проектом (не external), поэтому боевую ferrum_edge
+# стенд не трогает. Порт Node наружу не публикуется — только HTTPS Caddy
+# на 127.0.0.1:19443.
+
+services:
+  ferrum-landing:
+    container_name: ferrum-landing-accept
+    restart: "no"
+
+  caddy:
+    image: caddy:2.11.4-alpine
+    container_name: ferrum-landing-accept-caddy
+    restart: "no"
+    ports:
+      - "127.0.0.1:19443:19443"
+    volumes:
+      - ${LANDING_STAND_DIR}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${LANDING_STAND_DIR}/ferrum/ferrum-landing.caddy:/etc/caddy/ferrum/ferrum-landing.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge: !override
+    name: ferrum_landing_accept_edge

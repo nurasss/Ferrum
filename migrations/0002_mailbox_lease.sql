@@ -1,0 +1,4 @@
+ALTER TABLE mailboxes
+    ADD COLUMN IF NOT EXISTS lease_owner TEXT,
+    ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS lease_generation BIGINT NOT NULL DEFAULT 0;

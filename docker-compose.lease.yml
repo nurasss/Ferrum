@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: postern_lease
+      POSTGRES_USER: postern
+      POSTGRES_PASSWORD: postern_dev_password
+    ports:
+      - "127.0.0.1:19432:5432"
+    volumes:
+      - pg_lease_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postern -d postern_lease"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pg_lease_data:

@@ -1,0 +1,27 @@
+# Контекст сборки лендинга: только исходники и package-lock.json.
+.git
+.gitignore
+.openai
+.sites-runtime
+.wrangler
+.next
+.env
+.env.*
+!.env.example
+node_modules
+dist
+data
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+*.log
+coverage
+test-results
+playwright-report
+.vitest
+*.tsbuildinfo
+START-RU.txt
+README.md
+Dockerfile
+.dockerignore

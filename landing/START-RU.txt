@@ -1,0 +1,15 @@
+Ferrum — локальный запуск
+
+Распакуйте архив. Откройте терминал в папке Ferrum. Используйте актуальную версию Node.js 22 LTS или 24 LTS.
+
+Установите зависимости и соберите проект:
+npm ci
+npm run build
+
+Один раз создайте таблицы локальной базы для формы:
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_wise_ronan.sql
+
+Запустите сайт:
+npm start
+
+Откройте локальную ссылку из терминала. Для отправки писем подтверждения нужны RESEND_API_KEY и MAIL_FROM.

@@ -1,0 +1,28 @@
+# Настоящий Node-сервер лендинга для стенда публикации/отката: тот же образ
+# ferrum-landing:local, что и в deploy/caddy/ferrum.compose.yml, в сети
+# ferrum_edge (в стенде переименована в ferrum_publish_edge) под DNS-именем
+# сервиса ferrum-landing — фрагмент ferrum-landing.caddy обращается к нему
+# так же, как на сервере.
+
+services:
+  ferrum-landing:
+    image: ferrum-landing:local
+    container_name: ferrum-publish-landing
+    restart: "no"
+    environment:
+      PORT: "3000"
+      WAITLIST_DB_PATH: /data/waitlist.sqlite
+    expose:
+      - "3000"
+    volumes:
+      - landing_data:/data
+    networks:
+      - ferrum_edge
+
+volumes:
+  landing_data:
+    name: ferrum_publish_landing_data
+
+networks:
+  ferrum_edge:
+    external: true
